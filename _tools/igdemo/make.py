@@ -24,7 +24,7 @@ VOICES = {
 }
 HAS_WORD = re.compile(r'[A-Za-zÀ-ÿ0-9]')
 HELD = re.compile(r'week-?ends?', re.I)
-WEEKEND = None   # set to the spelling Andrew chooses (e.g. 'ouiquènd'); applied only to the voice's text, never to the clip id
+WEEKEND = 'week-end'   # Andrew chose row A (as written), 2 Dec 2026; applied only to the voice's text
 
 
 def spoken(text):
