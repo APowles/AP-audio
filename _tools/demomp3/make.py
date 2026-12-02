@@ -18,6 +18,17 @@ MAN = os.path.join(ROOT, '_tools', 'demomp3', 'manifest.json')
 VOICES = {'Q': ['fr-FR-HenriNeural'], 'A': ['fr-FR-RemyMultilingualNeural', 'fr-FR-HenriNeural']}   # France French, men only
 HAS_WORD = re.compile(r'[A-Za-zÀ-ÿ0-9]')   # a piece with no letter in it (just a closing quote mark) is left to the device voice
 
+def _load(name):
+    try:
+        return json.load(open(name, encoding='utf-8'))
+    except Exception:
+        return {}
+
+
+# Voice text (2 Dec 2026): for a few clips the voice is given a respelling of the sentence (Andrew's rules: silent "plus", Gestapo, "transports en commun", "plein air", grammar placeholders).
+# The clip id stays that of the page's own text. Each such clip is remade once; remade.json records which are done.
+VT = _load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vt.json'))
+
 
 async def one(cid, clip, sem, stats):
     dest = os.path.join(OUT, cid + '.mp3')
@@ -27,11 +38,12 @@ async def one(cid, clip, sem, stats):
             for attempt in range(4):
                 try:
                     tmp = dest + '.part'
-                    await edge_tts.Communicate(clip['text'], voice).save(tmp)
+                    await edge_tts.Communicate(VT.get(cid, clip['text']), voice).save(tmp)
                     if os.path.getsize(tmp) < 1500:
                         raise RuntimeError('clip too small')
                     os.replace(tmp, dest)
                     stats['done'] += 1
+                    stats.setdefault('ok', []).append(cid)
                     return
                 except Exception as e:  # network hiccup or voice refused: wait, retry, then the next voice
                     last = e
@@ -49,14 +61,19 @@ async def main():
     for f in os.listdir(OUT):                      # leftovers from an interrupted run
         if f.endswith('.part'):
             os.remove(os.path.join(OUT, f))
-    todo = [(k, v) for k, v in clips.items() if not os.path.exists(os.path.join(OUT, k + '.mp3'))]
+    REM = set(_load(os.path.join(OUT, 'remade.json')) or [])
+    todo = [(k, v) for k, v in clips.items() if not os.path.exists(os.path.join(OUT, k + '.mp3')) or (k in VT and k not in REM)]
     stats = {'done': 0, 'failed': []}
     sem = asyncio.Semaphore(a.jobs)
     await asyncio.gather(*(one(k, v, sem, stats) for k, v in todo[:a.max]))
+    REM |= {k for k in stats.get('ok', []) if k in VT}
+    with open(os.path.join(OUT, 'remade.json'), 'w') as fh:
+        json.dump(sorted(REM), fh, separators=(',', ':'))
+    pending = sum(1 for k in clips if k in VT and k not in REM)
     have = sorted(k for k in clips if os.path.exists(os.path.join(OUT, k + '.mp3')))
     with open(os.path.join(OUT, 'index.json'), 'w') as fh:
         json.dump(have, fh, separators=(',', ':'))
-    remaining = len(clips) - len(have)
+    remaining = len(clips) - len(have) + pending
     print(f"made {stats['done']}, failed {len(stats['failed'])}, remaining {remaining}")
     for f in stats['failed'][:20]:
         print('  failed', *f)
