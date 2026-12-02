@@ -1,0 +1,21 @@
+name: Voice test clips
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'edge-tts>=6.1'
+      - run: python3 _tools/voicetest/make.py
+      - run: |
+          git config user.name "audio bot"
+          git config user.email "audio-bot@users.noreply.github.com"
+          git add voicetest
+          git commit -q -m "Voice test clips" || true
+          for t in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
